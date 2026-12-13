@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.3.0
+// @version      1.4.0
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -26,7 +26,8 @@
         hasMore: false,
         hits: [],
         shown: {},
-        busy: false
+        busy: false,
+        autoRuns: 0
     };
 
     // ── Auth ────────────────────────────────────────────────────────────
@@ -247,6 +248,9 @@
 
         list = document.createElement('div');
         list.style.cssText = 'overflow-y:auto;display:flex;flex-direction:column;gap:8px;flex:1;';
+        list.onscroll = function () {
+            if (atBottom()) autoLoad();
+        };
 
         moreBtn = document.createElement('button');
         moreBtn.textContent = 'Показать ещё';
@@ -481,6 +485,21 @@
         moreBtn.style.display = (state.hasMore && state.hits.length) ? 'block' : 'none';
     }
 
+    function atBottom() {
+        return list.scrollTop + list.clientHeight >= list.scrollHeight - 24;
+    }
+
+    // Load more without a click: when the list has no scrollbar yet, or when
+    // the user scrolled to the end.
+    function autoLoad() {
+        if (state.busy || !state.hasMore || !state.hits.length) return;
+        if (state.autoRuns > 40) return;
+        var noScroll = list.scrollHeight <= list.clientHeight + 4;
+        if (!noScroll && !atBottom()) return;
+        state.autoRuns++;
+        run(false);
+    }
+
     // The server answers a lyrics query with many tracks that do not contain
     // the line at all. With the exact filter on, one page can add no cards,
     // so "Показать ещё" looks frozen. Skip such pages automatically.
@@ -497,6 +516,7 @@
             state.hits = [];
             state.shown = {};
             state.hasMore = false;
+            state.autoRuns = 0;
             list.innerHTML = '';
         } else if (state.from >= MAX_INDEX) {
             return;
@@ -535,6 +555,7 @@
                 }
                 state.busy = false;
                 refreshStatus('');
+                setTimeout(autoLoad, 150);
             }).catch(function (e) {
                 state.busy = false;
                 status.textContent = 'Ошибка: ' + e.message;
