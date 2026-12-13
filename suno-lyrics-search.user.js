@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.2.1
+// @version      1.2.2
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -182,7 +182,9 @@
 
         var head = document.createElement('div');
         head.style.cssText = 'display:flex;align-items:center;gap:8px;';
-        head.innerHTML = '<b style="font-size:14px">Поиск по тексту песни</b>';
+        var version = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '1.2.2';
+        head.innerHTML = '<b style="font-size:14px">Поиск по тексту песни</b>' +
+            '<span style="color:#6f6f85;font-size:11px">v' + version + '</span>';
         var close = document.createElement('button');
         close.textContent = '×';
         close.style.cssText = 'margin-left:auto;background:none;border:none;color:#999;font-size:18px;cursor:pointer;';
