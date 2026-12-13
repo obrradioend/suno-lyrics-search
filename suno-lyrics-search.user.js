@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.1.5
+// @version      1.2.0
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -261,13 +261,67 @@
         document.body.appendChild(panel);
     }
 
+    // One shared audio element, so only one track plays at a time.
+    var player = null;
+    var playingBtn = null;
+
+    function stopPlayback() {
+        if (player && !player.paused) player.pause();
+        if (playingBtn) {
+            playingBtn.textContent = '▶';
+            playingBtn.title = 'Играть';
+            playingBtn = null;
+        }
+    }
+
+    function togglePlay(clip, btn) {
+        var url = clip.audio_url || (clip.metadata || {}).audio_url || '';
+        if (!url) {
+            status.textContent = 'У этого трека нет ссылки на аудио.';
+            return;
+        }
+        if (playingBtn === btn) {
+            player.pause();
+            btn.textContent = '▶';
+            btn.title = 'Играть';
+            playingBtn = null;
+            return;
+        }
+        if (playingBtn && playingBtn !== btn) {
+            playingBtn.textContent = '▶';
+            playingBtn.title = 'Играть';
+        }
+        if (!player) {
+            player = new Audio();
+            player.preload = 'none';
+        }
+        if (player.src !== url) player.src = url;
+        player.onended = function () {
+            btn.textContent = '▶';
+            btn.title = 'Играть';
+            playingBtn = null;
+        };
+        player.onerror = function () {
+            btn.textContent = '▶';
+            btn.title = 'Играть';
+            playingBtn = null;
+            status.textContent = 'Не удалось загрузить аудио этого трека.';
+        };
+        btn.textContent = '⏸';
+        btn.title = 'Стоп';
+        playingBtn = btn;
+        player.play().catch(function () {
+            btn.textContent = '▶';
+            btn.title = 'Играть';
+            playingBtn = null;
+            status.textContent = 'Браузер не дал включить звук. Нажмите «Играть» ещё раз.';
+        });
+    }
+
     function card(clip, term, index) {
-        var a = document.createElement('a');
-        a.href = 'https://suno.com/song/' + clip.id;
-        a.target = '_blank';
-        a.rel = 'noopener';
-        a.style.cssText = 'display:flex;gap:10px;padding:8px;border-radius:10px;' +
-            'background:#1b1b26;text-decoration:none;color:#fff;';
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:10px;padding:8px;border-radius:10px;' +
+            'background:#1b1b26;color:#fff;';
 
         var num = document.createElement('span');
         num.textContent = String(index);
@@ -275,10 +329,19 @@
             'display:flex;align-items:center;justify-content:center;border-radius:13px;' +
             'background:#8b5cf6;color:#fff;font:700 12px system-ui,sans-serif;';
 
+        var link = document.createElement('a');
+        link.href = 'https://suno.com/song/' + clip.id;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.title = 'Открыть трек';
+        link.style.cssText = 'flex:none;display:block;';
+
         var img = document.createElement('img');
         img.src = clip.image_url || '';
         img.alt = '';
-        img.style.cssText = 'width:52px;height:52px;border-radius:8px;object-fit:cover;flex:none;background:#2a2a38;';
+        img.style.cssText = 'width:52px;height:52px;border-radius:8px;object-fit:cover;' +
+            'display:block;background:#2a2a38;';
+        link.appendChild(img);
 
         var body = document.createElement('div');
         body.style.cssText = 'min-width:0;flex:1;';
@@ -286,20 +349,47 @@
         var lyric = lyricsOf(clip);
         var hasLine = !!term && lyric.toLowerCase().indexOf(term.toLowerCase()) >= 0;
 
-        body.innerHTML =
-            '<div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;' +
-            'text-overflow:ellipsis;">' + esc(clip.title || 'Без названия') + '</div>' +
-            '<div style="color:#9a9ab0;font-size:11px;margin:1px 0 4px;">' +
-            esc(clip.display_name || clip.handle || '') +
-            ' · ' + plays(clip.play_count) + ' прослушиваний' +
-            (hasLine ? ' · <span style="color:#4ade80">строка в тексте</span>' : '') + '</div>' +
-            '<div style="color:#c9c9d8;font-size:11px;line-height:1.35;max-height:44px;overflow:hidden;">' +
-            snippet(lyric, term) + '</div>';
+        var title = document.createElement('a');
+        title.href = 'https://suno.com/song/' + clip.id;
+        title.target = '_blank';
+        title.rel = 'noopener';
+        title.textContent = clip.title || 'Без названия';
+        title.style.cssText = 'display:block;font-weight:600;font-size:13px;color:#fff;' +
+            'text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
 
-        a.appendChild(num);
-        a.appendChild(img);
-        a.appendChild(body);
-        return a;
+        var meta = document.createElement('div');
+        meta.style.cssText = 'color:#9a9ab0;font-size:11px;margin:1px 0 4px;';
+        meta.innerHTML = esc(clip.display_name || clip.handle || '') +
+            ' · ' + plays(clip.play_count) + ' прослушиваний' +
+            (hasLine ? ' · <span style="color:#4ade80">строка в тексте</span>' : '');
+
+        var text = document.createElement('div');
+        text.style.cssText = 'color:#c9c9d8;font-size:11px;line-height:1.35;max-height:44px;overflow:hidden;';
+        text.innerHTML = snippet(lyric, term);
+
+        body.appendChild(title);
+        body.appendChild(meta);
+        body.appendChild(text);
+
+        var play = document.createElement('button');
+        play.type = 'button';
+        play.textContent = '▶';
+        play.title = 'Играть';
+        play.setAttribute('aria-label', 'Играть');
+        play.style.cssText = 'flex:none;align-self:center;width:34px;height:34px;border-radius:17px;' +
+            'background:#8b5cf6;color:#fff;border:none;font-size:13px;cursor:pointer;' +
+            'display:flex;align-items:center;justify-content:center;padding:0;';
+        play.onclick = function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            togglePlay(clip, play);
+        };
+
+        row.appendChild(num);
+        row.appendChild(link);
+        row.appendChild(body);
+        row.appendChild(play);
+        return row;
     }
 
     // The server hit counter is not usable: it counts loose matches,
@@ -350,6 +440,7 @@
             state.shown = {};
             state.hasMore = false;
             list.innerHTML = '';
+            stopPlayback();
         } else if (state.from >= MAX_INDEX) {
             return;
         }
