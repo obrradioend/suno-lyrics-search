@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.1.3
+// @version      1.1.4
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
 // @grant        none
 // @run-at       document-idle
+// @downloadURL  https://raw.githubusercontent.com/obrradioend/suno-lyrics-search/main/suno-lyrics-search.user.js
+// @updateURL    https://raw.githubusercontent.com/obrradioend/suno-lyrics-search/main/suno-lyrics-search.user.js
 // ==/UserScript==
 
 (function () {
