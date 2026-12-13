@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.1.1
+// @version      1.1.2
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -230,8 +230,7 @@
             state.exact = exactBox.checked;
             if (!state.hits.length) return;
             render(true, state.hits);
-            status.textContent = 'Всего совпадений: ' + state.total + '. Показано: ' + list.children.length +
-                (state.from >= MAX_INDEX ? ' (дальше сервер не отдаёт)' : '');
+            refreshStatus('');
         };
         label.appendChild(exactBox);
         label.appendChild(document.createTextNode('только где строка есть в тексте'));
@@ -294,6 +293,24 @@
         return a;
     }
 
+    // The server caps its hit counter at 10000 on deep pages, so a huge
+    // number says nothing about the real amount.
+    function totalText(n) {
+        if (!n) return 'нет';
+        if (n >= 10000) return 'много (сервер ограничил счётчик)';
+        return String(n);
+    }
+
+    function refreshStatus(note) {
+        var shown = list.children.length;
+        status.textContent = 'Всего совпадений: ' + totalText(state.total) +
+            '. Показано: ' + shown +
+            (state.exact ? ' (только со строкой в тексте)' : '') +
+            (state.from >= MAX_INDEX ? ' (дальше сервер не отдаёт)' : '') +
+            (note ? ' · ' + note : '');
+        if (!state.hits.length) status.textContent = 'Ничего не найдено.';
+    }
+
     // reset=true: clear the list and show the given clips.
     // reset=false: append only clips that are not on screen yet, so
     // "Показать ещё" never adds a track twice.
@@ -311,6 +328,11 @@
         });
         moreBtn.style.display = (state.from < Math.min(state.total, MAX_INDEX) && state.hits.length) ? 'block' : 'none';
     }
+
+    // The server answers a lyrics query with many tracks that do not contain
+    // the line at all. With the exact filter on, one page can add no cards,
+    // so "Показать ещё" looks frozen. Skip such pages automatically.
+    var SKIP_PAGES = 8;
 
     function run(reset) {
         var term = input.value.trim();
@@ -334,28 +356,42 @@
         status.textContent = 'Ищу…';
         moreBtn.style.display = 'none';
 
-        apiSearch(state.term, state.from, state.rank).then(function (res) {
-            var fresh = reset ? res.clips : state.hits.concat(res.clips);
-            var seen = {};
-            state.hits = fresh.filter(function (c) {
-                if (!c.id || seen[c.id]) return false;
-                seen[c.id] = 1;
-                return true;
-            });
-            state.total = res.total;
-            state.from = Math.min(state.from + (res.clips || []).length, MAX_INDEX);
-            render(reset, res.clips);
+        var first = reset;
+        var skipped = 0;
 
-            var shown = list.children.length;
-            status.textContent = 'Всего совпадений: ' + state.total +
-                '. Показано: ' + shown +
-                (state.from >= MAX_INDEX ? ' (дальше сервер не отдаёт)' : '');
-            if (!state.hits.length) status.textContent = 'Ничего не найдено.';
-        }).catch(function (e) {
-            status.textContent = 'Ошибка: ' + e.message;
-        }).finally(function () {
-            state.busy = false;
-        });
+        function step() {
+            apiSearch(state.term, state.from, state.rank).then(function (res) {
+                var before = list.children.length;
+                var fresh = first ? res.clips : state.hits.concat(res.clips);
+                var seen = {};
+                state.hits = fresh.filter(function (c) {
+                    if (!c.id || seen[c.id]) return false;
+                    seen[c.id] = 1;
+                    return true;
+                });
+                state.total = res.total;
+                state.from = Math.min(state.from + (res.clips || []).length, MAX_INDEX);
+                render(first, res.clips);
+                first = false;
+
+                var added = list.children.length - before;
+                var canMore = state.from < Math.min(state.total, MAX_INDEX) && state.hits.length;
+                if (state.exact && added === 0 && canMore && ++skipped <= SKIP_PAGES) {
+                    status.textContent = 'Ищу… пропускаю страницы без строки (' + skipped + ')';
+                    step();
+                    return;
+                }
+                state.busy = false;
+                refreshStatus(state.exact && added === 0 && !canMore
+                    ? 'дальше совпадений со строкой нет'
+                    : '');
+            }).catch(function (e) {
+                state.busy = false;
+                status.textContent = 'Ошибка: ' + e.message;
+            });
+        }
+
+        step();
     }
 
     function init() {
