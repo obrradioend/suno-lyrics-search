@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.1.2
+// @version      1.1.3
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -21,7 +21,7 @@
         rank: 'most_relevant',
         exact: false,
         from: 0,
-        total: 0,
+        hasMore: false,
         hits: [],
         shown: {},
         busy: false
@@ -293,21 +293,16 @@
         return a;
     }
 
-    // The server caps its hit counter at 10000 on deep pages, so a huge
-    // number says nothing about the real amount.
-    function totalText(n) {
-        if (!n) return 'нет';
-        if (n >= 10000) return 'много (сервер ограничил счётчик)';
-        return String(n);
-    }
-
+    // The server hit counter is not usable: it counts loose matches,
+    // changes between pages (197, 198) and jumps to 10000 on deep pages.
+    // Show only numbers of cards that are really on screen.
     function refreshStatus(note) {
         var shown = list.children.length;
-        status.textContent = 'Всего совпадений: ' + totalText(state.total) +
-            '. Показано: ' + shown +
-            (state.exact ? ' (только со строкой в тексте)' : '') +
-            (state.from >= MAX_INDEX ? ' (дальше сервер не отдаёт)' : '') +
-            (note ? ' · ' + note : '');
+        var line = 'Найдено: ' + shown + (state.exact ? ' (строка есть в тексте)' : '');
+        line += state.hasMore
+            ? ' · есть ещё, нажмите «Показать ещё»'
+            : (state.exact ? ' · больше совпадений со строкой нет' : ' · это весь список');
+        status.textContent = line + (note ? ' · ' + note : '');
         if (!state.hits.length) status.textContent = 'Ничего не найдено.';
     }
 
@@ -326,7 +321,7 @@
             state.shown[clip.id] = 1;
             list.appendChild(card(clip, state.term));
         });
-        moreBtn.style.display = (state.from < Math.min(state.total, MAX_INDEX) && state.hits.length) ? 'block' : 'none';
+        moreBtn.style.display = (state.hasMore && state.hits.length) ? 'block' : 'none';
     }
 
     // The server answers a lyrics query with many tracks that do not contain
@@ -344,7 +339,7 @@
             state.from = 0;
             state.hits = [];
             state.shown = {};
-            state.total = 0;
+            state.hasMore = false;
             list.innerHTML = '';
         } else if (state.from >= MAX_INDEX) {
             return;
@@ -369,22 +364,20 @@
                     seen[c.id] = 1;
                     return true;
                 });
-                state.total = res.total;
                 state.from = Math.min(state.from + (res.clips || []).length, MAX_INDEX);
+                state.hasMore = (res.clips || []).length > 0 && state.from < MAX_INDEX;
                 render(first, res.clips);
                 first = false;
 
                 var added = list.children.length - before;
-                var canMore = state.from < Math.min(state.total, MAX_INDEX) && state.hits.length;
+                var canMore = state.hasMore && state.hits.length;
                 if (state.exact && added === 0 && canMore && ++skipped <= SKIP_PAGES) {
                     status.textContent = 'Ищу… пропускаю страницы без строки (' + skipped + ')';
                     step();
                     return;
                 }
                 state.busy = false;
-                refreshStatus(state.exact && added === 0 && !canMore
-                    ? 'дальше совпадений со строкой нет'
-                    : '');
+                refreshStatus('');
             }).catch(function (e) {
                 state.busy = false;
                 status.textContent = 'Ошибка: ' + e.message;
