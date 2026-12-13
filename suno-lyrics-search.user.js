@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.2.2
+// @version      1.2.3
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -263,100 +263,6 @@
         document.body.appendChild(panel);
     }
 
-    // One shared audio element, so only one track plays at a time.
-    var player = null;
-    var playingBtn = null;
-
-    function stopPlayback() {
-        if (player && !player.paused) player.pause();
-        if (playingBtn) {
-            playingBtn.textContent = '▶';
-            playingBtn.title = 'Играть';
-            playingBtn = null;
-        }
-    }
-
-    // The search answer often gives audio_url = ".../api/forbidden" (HTTP 403).
-    // The real files sit in media_urls, or in video_url as a last resort.
-    function audioUrls(clip) {
-        var urls = [];
-        var main = clip.audio_url || '';
-        if (main && main.indexOf('/api/forbidden') < 0) urls.push(main);
-        (clip.media_urls || []).forEach(function (m) {
-            if (m && m.url && urls.indexOf(m.url) < 0) urls.push(m.url);
-        });
-        if (clip.video_url && urls.indexOf(clip.video_url) < 0) urls.push(clip.video_url);
-        return urls;
-    }
-
-    function resetPlayIcon(btn) {
-        if (!btn) return;
-        btn.textContent = '▶';
-        btn.title = 'Играть';
-        btn.setAttribute('aria-label', 'Играть');
-    }
-
-    function togglePlay(clip, btn) {
-        var urls = audioUrls(clip);
-        if (!urls.length) {
-            status.textContent = 'У этого трека нет рабочей ссылки на аудио.';
-            return;
-        }
-        if (playingBtn === btn) {
-            if (player) player.pause();
-            resetPlayIcon(btn);
-            playingBtn = null;
-            return;
-        }
-        if (playingBtn && playingBtn !== btn) resetPlayIcon(playingBtn);
-        if (!player) {
-            player = new Audio();
-            player.preload = 'none';
-        }
-
-        var index = 0;
-
-        function fail() {
-            resetPlayIcon(btn);
-            playingBtn = null;
-            status.textContent = 'Не удалось включить этот трек.';
-        }
-
-        function start() {
-            var url = urls[index];
-            if (player.src !== url) player.src = url;
-            btn.textContent = '⏸';
-            btn.title = 'Стоп';
-            btn.setAttribute('aria-label', 'Стоп');
-            playingBtn = btn;
-            player.play().catch(function (e) {
-                if (e && e.name === 'NotAllowedError') {
-                    resetPlayIcon(btn);
-                    playingBtn = null;
-                    status.textContent = 'Браузер не дал включить звук. Нажмите «Играть» ещё раз.';
-                    return;
-                }
-                next();
-            });
-        }
-
-        function next() {
-            index++;
-            if (index >= urls.length) { fail(); return; }
-            start();
-        }
-
-        player.onended = function () {
-            resetPlayIcon(btn);
-            playingBtn = null;
-        };
-        player.onerror = function () {
-            if (playingBtn === btn) next();
-        };
-
-        start();
-    }
-
     function card(clip, term, index) {
         var row = document.createElement('div');
         row.style.cssText = 'display:flex;gap:10px;padding:8px;border-radius:10px;' +
@@ -410,24 +316,9 @@
         body.appendChild(meta);
         body.appendChild(text);
 
-        var play = document.createElement('button');
-        play.type = 'button';
-        play.textContent = '▶';
-        play.title = 'Играть';
-        play.setAttribute('aria-label', 'Играть');
-        play.style.cssText = 'flex:none;align-self:center;width:34px;height:34px;border-radius:17px;' +
-            'background:#8b5cf6;color:#fff;border:none;font-size:13px;cursor:pointer;' +
-            'display:flex;align-items:center;justify-content:center;padding:0;';
-        play.onclick = function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            togglePlay(clip, play);
-        };
-
         row.appendChild(num);
         row.appendChild(link);
         row.appendChild(body);
-        row.appendChild(play);
         return row;
     }
 
@@ -479,7 +370,6 @@
             state.shown = {};
             state.hasMore = false;
             list.innerHTML = '';
-            stopPlayback();
         } else if (state.from >= MAX_INDEX) {
             return;
         }
