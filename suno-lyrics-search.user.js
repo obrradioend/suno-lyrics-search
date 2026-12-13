@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.2.0
+// @version      1.2.1
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -274,48 +274,85 @@
         }
     }
 
+    // The search answer often gives audio_url = ".../api/forbidden" (HTTP 403).
+    // The real files sit in media_urls, or in video_url as a last resort.
+    function audioUrls(clip) {
+        var urls = [];
+        var main = clip.audio_url || '';
+        if (main && main.indexOf('/api/forbidden') < 0) urls.push(main);
+        (clip.media_urls || []).forEach(function (m) {
+            if (m && m.url && urls.indexOf(m.url) < 0) urls.push(m.url);
+        });
+        if (clip.video_url && urls.indexOf(clip.video_url) < 0) urls.push(clip.video_url);
+        return urls;
+    }
+
+    function resetPlayIcon(btn) {
+        if (!btn) return;
+        btn.textContent = '▶';
+        btn.title = 'Играть';
+        btn.setAttribute('aria-label', 'Играть');
+    }
+
     function togglePlay(clip, btn) {
-        var url = clip.audio_url || (clip.metadata || {}).audio_url || '';
-        if (!url) {
-            status.textContent = 'У этого трека нет ссылки на аудио.';
+        var urls = audioUrls(clip);
+        if (!urls.length) {
+            status.textContent = 'У этого трека нет рабочей ссылки на аудио.';
             return;
         }
         if (playingBtn === btn) {
-            player.pause();
-            btn.textContent = '▶';
-            btn.title = 'Играть';
+            if (player) player.pause();
+            resetPlayIcon(btn);
             playingBtn = null;
             return;
         }
-        if (playingBtn && playingBtn !== btn) {
-            playingBtn.textContent = '▶';
-            playingBtn.title = 'Играть';
-        }
+        if (playingBtn && playingBtn !== btn) resetPlayIcon(playingBtn);
         if (!player) {
             player = new Audio();
             player.preload = 'none';
         }
-        if (player.src !== url) player.src = url;
+
+        var index = 0;
+
+        function fail() {
+            resetPlayIcon(btn);
+            playingBtn = null;
+            status.textContent = 'Не удалось включить этот трек.';
+        }
+
+        function start() {
+            var url = urls[index];
+            if (player.src !== url) player.src = url;
+            btn.textContent = '⏸';
+            btn.title = 'Стоп';
+            btn.setAttribute('aria-label', 'Стоп');
+            playingBtn = btn;
+            player.play().catch(function (e) {
+                if (e && e.name === 'NotAllowedError') {
+                    resetPlayIcon(btn);
+                    playingBtn = null;
+                    status.textContent = 'Браузер не дал включить звук. Нажмите «Играть» ещё раз.';
+                    return;
+                }
+                next();
+            });
+        }
+
+        function next() {
+            index++;
+            if (index >= urls.length) { fail(); return; }
+            start();
+        }
+
         player.onended = function () {
-            btn.textContent = '▶';
-            btn.title = 'Играть';
+            resetPlayIcon(btn);
             playingBtn = null;
         };
         player.onerror = function () {
-            btn.textContent = '▶';
-            btn.title = 'Играть';
-            playingBtn = null;
-            status.textContent = 'Не удалось загрузить аудио этого трека.';
+            if (playingBtn === btn) next();
         };
-        btn.textContent = '⏸';
-        btn.title = 'Стоп';
-        playingBtn = btn;
-        player.play().catch(function () {
-            btn.textContent = '▶';
-            btn.title = 'Играть';
-            playingBtn = null;
-            status.textContent = 'Браузер не дал включить звук. Нажмите «Играть» ещё раз.';
-        });
+
+        start();
     }
 
     function card(clip, term, index) {
