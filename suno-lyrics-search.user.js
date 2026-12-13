@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.1.4
+// @version      1.1.5
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -261,13 +261,19 @@
         document.body.appendChild(panel);
     }
 
-    function card(clip, term) {
+    function card(clip, term, index) {
         var a = document.createElement('a');
         a.href = 'https://suno.com/song/' + clip.id;
         a.target = '_blank';
         a.rel = 'noopener';
         a.style.cssText = 'display:flex;gap:10px;padding:8px;border-radius:10px;' +
             'background:#1b1b26;text-decoration:none;color:#fff;';
+
+        var num = document.createElement('span');
+        num.textContent = String(index);
+        num.style.cssText = 'flex:none;align-self:center;min-width:26px;height:26px;padding:0 5px;' +
+            'display:flex;align-items:center;justify-content:center;border-radius:13px;' +
+            'background:#8b5cf6;color:#fff;font:700 12px system-ui,sans-serif;';
 
         var img = document.createElement('img');
         img.src = clip.image_url || '';
@@ -290,6 +296,7 @@
             '<div style="color:#c9c9d8;font-size:11px;line-height:1.35;max-height:44px;overflow:hidden;">' +
             snippet(lyric, term) + '</div>';
 
+        a.appendChild(num);
         a.appendChild(img);
         a.appendChild(body);
         return a;
@@ -321,7 +328,7 @@
             if (!clip.id || state.shown[clip.id]) return;
             if (state.exact && lyricsOf(clip).toLowerCase().indexOf(needle) < 0) return;
             state.shown[clip.id] = 1;
-            list.appendChild(card(clip, state.term));
+            list.appendChild(card(clip, state.term, list.children.length + 1));
         });
         moreBtn.style.display = (state.hasMore && state.hits.length) ? 'block' : 'none';
     }
