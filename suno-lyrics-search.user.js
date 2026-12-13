@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Suno Lyrics Search
 // @namespace    suno-lyrics-search
-// @version      1.2.3
+// @version      1.3.0
 // @description  Поиск публичных треков Suno по тексту песни (не по тегам и не по названию)
 // @match        https://suno.com/*
 // @match        https://*.suno.com/*
@@ -263,6 +263,116 @@
         document.body.appendChild(panel);
     }
 
+    // ── Player ──────────────────────────────────────────────────────────
+    // Suno's playbar keeps its queue in a store that the page never exposes.
+    // The store is reachable through the React tree of the playbar button.
+    var playerStore = null;
+    var playerMissAt = 0;
+    var playingBtn = null;
+
+    function reactKey(node) {
+        var keys = Object.keys(node);
+        for (var i = 0; i < keys.length; i++) {
+            if (keys[i].indexOf('__reactFiber$') === 0 || keys[i].indexOf('__reactInternalInstance$') === 0) return keys[i];
+        }
+        return null;
+    }
+
+    function findPlayerStore() {
+        if (playerStore) return playerStore;
+        if (Date.now() - playerMissAt < 5000) return null;
+        var seed = document.querySelector('button[aria-label="Playbar: Play button"]');
+        if (!seed) { playerMissAt = Date.now(); return null; }
+        var key = reactKey(seed);
+        if (!key) { playerMissAt = Date.now(); return null; }
+        var fiber = seed[key];
+        while (fiber.return) fiber = fiber.return;
+
+        var visited = new Set(), found = null;
+
+        function isPlayer(v) {
+            try {
+                return typeof v.playClip === 'function' && typeof v.setClip === 'function';
+            } catch (e) { return false; }
+        }
+
+        function walk(v, depth) {
+            if (found || !v || typeof v !== 'object') return;
+            if (visited.has(v)) return;
+            visited.add(v);
+            if (isPlayer(v)) { found = v; return; }
+            if (depth <= 0) return;
+            var keys;
+            try { keys = Object.keys(v); } catch (e) { return; }
+            for (var i = 0; i < keys.length && i < 80; i++) {
+                var child;
+                try { child = v[keys[i]]; } catch (e) { continue; }
+                walk(child, depth - 1);
+            }
+        }
+
+        var seen = new Set(), stack = [fiber], guard = 0;
+        while (stack.length && guard++ < 20000 && !found) {
+            var n = stack.pop();
+            if (!n || seen.has(n)) continue;
+            seen.add(n);
+            walk(n.memoizedProps, 3);
+            var h = n.memoizedState, hop = 0;
+            while (h && hop++ < 40) { walk(h.memoizedState, 3); h = h.next; }
+            if (n.child) stack.push(n.child);
+            if (n.sibling) stack.push(n.sibling);
+        }
+
+        if (!found) playerMissAt = Date.now();
+        playerStore = found;
+        return found;
+    }
+
+    function markPlaying(btn) {
+        if (playingBtn && playingBtn !== btn) playingBtn.textContent = '▶';
+        playingBtn = btn || null;
+        if (btn) btn.textContent = '⏸';
+    }
+
+    function playInPlayer(clip, btn) {
+        var store = findPlayerStore();
+        if (!store) { hidePlayButtons(); status.textContent = 'На этой странице нет плеера Suno.'; return; }
+        var same = store.clip && store.clip.id === clip.id;
+        try {
+            if (same) store.togglePlay();
+            else store.playClip(clip);
+        } catch (e) {
+            status.textContent = 'Плеер Suno не принял этот трек.';
+            return;
+        }
+        var tries = 0;
+        var timer = setInterval(function () {
+            tries++;
+            var audio = store.audioElement;
+            if (audio && !audio.paused) { markPlaying(btn); clearInterval(timer); return; }
+            if (audio && audio.error) {
+                status.textContent = 'Плеер Suno не смог включить этот трек.';
+                markPlaying(null);
+                clearInterval(timer);
+                return;
+            }
+            if (tries > 12) {
+                markPlaying(audio && !audio.paused ? btn : null);
+                clearInterval(timer);
+            }
+        }, 400);
+    }
+
+    function hidePlayButtons() {
+        var buttons = list.querySelectorAll('button.sls-play');
+        for (var i = 0; i < buttons.length; i++) buttons[i].style.display = 'none';
+    }
+
+    function showPlayButtons() {
+        var buttons = list.querySelectorAll('button.sls-play');
+        for (var i = 0; i < buttons.length; i++) buttons[i].style.display = 'flex';
+    }
+
     function card(clip, term, index) {
         var row = document.createElement('div');
         row.style.cssText = 'display:flex;gap:10px;padding:8px;border-radius:10px;' +
@@ -319,6 +429,22 @@
         row.appendChild(num);
         row.appendChild(link);
         row.appendChild(body);
+
+        var play = document.createElement('button');
+        play.type = 'button';
+        play.className = 'sls-play';
+        play.textContent = '▶';
+        play.title = 'Играть в плеере Suno';
+        play.setAttribute('aria-label', 'Играть');
+        play.style.cssText = 'flex:none;align-self:center;width:34px;height:34px;border-radius:17px;' +
+            'background:#8b5cf6;color:#fff;border:none;font-size:13px;cursor:pointer;' +
+            'display:flex;align-items:center;justify-content:center;padding:0;';
+        play.onclick = function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            playInPlayer(clip, play);
+        };
+        row.appendChild(play);
         return row;
     }
 
@@ -350,6 +476,8 @@
             state.shown[clip.id] = 1;
             list.appendChild(card(clip, state.term, list.children.length + 1));
         });
+        if (findPlayerStore()) showPlayButtons();
+        else hidePlayButtons();
         moreBtn.style.display = (state.hasMore && state.hits.length) ? 'block' : 'none';
     }
 
